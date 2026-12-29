@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Креслярня — чорно-білі карти на А4</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=PT+Sans+Narrow:wght@400;700&display=swap">
+<style id="page"></style>
+<style>
+*{box-sizing:border-box}body{margin:0;display:flex;height:100vh;font:15px "PT Sans Narrow","Arial Narrow",sans-serif;background:#fff;color:#000}
+aside{width:320px;overflow:auto;border-right:2px solid #000;padding:12px;flex:none}
+h1{font-size:30px;margin:0 0 8px}summary{font-weight:700;font-size:17px;padding:8px 0;border-top:1px solid #000;cursor:pointer}
+label{display:block;margin:3px 0}input,select,textarea,button{font:inherit;border:1px solid #000;background:#fff;color:#000;padding:4px;accent-color:#000}
+input:not([type=checkbox]),select,textarea{width:100%}button{cursor:pointer}button:hover,.on{background:#000;color:#fff}
+.row{display:flex;gap:6px}.row>*{flex:1;min-width:0}.g{border:1px solid #000;padding:6px;margin:6px 0}
+main{flex:1;display:flex;flex-direction:column;min-width:0}nav{display:flex;gap:6px;padding:6px;border-bottom:2px solid #000;flex-wrap:wrap}
+#map{flex:1}.leaflet-tile-pane{filter:grayscale(1) contrast(1.15)}
+#view{display:none;flex:1;overflow:auto;padding:12px;background:#ccc}#sheets{display:grid;gap:4px}.sheet{width:100%;height:auto;display:block}
+@media(max-width:700px){body{flex-direction:column;height:auto}aside{width:100%;border:0}main{height:80vh}}
+#paper{display:none}@page{size:A4 portrait;margin:0}@media print{aside,main{display:none!important}body{display:block;height:auto}#paper{display:block}#paper .sheet{width:210mm;height:296.5mm;break-after:page}#paper .sheet:last-child{break-after:auto}}
+#map,#sheets,#paper{direction:ltr}
+</style></head><body>
+<aside>
+<h1>Креслярня</h1><select id="lang"><option value="0">Українська</option><option value="1">English</option><option value="2">中文</option><option value="3">हिन्दी</option><option value="4">Español</option><option value="5">العربية</option><option value="6">Français</option></select>
+<div class="row"><input id="q" placeholder="Місто, вулиця"><button id="find" style="flex:0 0 70px">Знайти</button></div>
+<details open><summary>Масштаб і аркуші</summary>
+<label>Масштаб<select id="S"><option value="500">1:500</option><option value="1000">1:1000</option><option value="2000">1:2000</option><option value="5000" selected>1:5000</option><option value="10000">1:10000</option><option value="25000">1:25000</option></select></label>
+<div class="row"><label>Аркушів вшир<input type="number" id="cols" value="2" min="1" max="8"></label><label>Увисоту<input type="number" id="rows" value="2" min="1" max="8"></label></div>
+<label>Орієнтація А4<select id="ori"><option value="p">Книжкова</option><option value="l">Альбомна</option></select></label>
+<div id="size"></div>
+<label>Система координат<select id="crs"><option value="6">УСК-2000, 6° зони</option><option value="3">УСК-2000, 3° зони</option><option value="msk">МСК, свої параметри</option><option value="utm">UTM, WGS 84</option></select></label></details>
+<details><summary>Параметри МСК</summary><label>Осьовий меридіан, градуси<input id="l0" value="30"></label><label>Зсув Y (на схід), м<input id="x0" value="500000"></label><label>Зсув X (на північ), м<input id="y0" value="0"></label><label>Масштабний коефіцієнт<input id="k0" value="1"></label></details>
+<details open><summary>Що брати з OSM</summary><div id="layers"></div>
+<label>Свої теги, по одному в рядку<textarea id="tags" rows="2" placeholder="amenity=school"></textarea></label></details>
+<details><summary>Оформлення</summary>
+<label>Назва карти<input id="title" value="Топографічний план"></label>
+<label>Будівлі<select id="bfill"><option value="#ddd">Контур і світла заливка</option><option value="none">Тільки контур</option><option value="url(#hatch)">Штриховка</option><option value="#000">Чорні</option></select></label>
+<label>Легенда<select id="leg"><option value="bl">Знизу ліворуч</option><option value="br">Знизу праворуч</option><option value="tl">Зверху ліворуч</option><option value="tr">Зверху праворуч</option><option value="">Без легенди</option></select></label>
+<label><input type="checkbox" id="names" checked> Назви вулиць</label><label><input type="checkbox" id="nums" checked> Номери будинків</label><label><input type="checkbox" id="grid" checked> Координатна сітка</label></details>
+<details open><summary>Документ і водяний знак</summary>
+<label>Водяний знак, текст<input id="wm"></label>
+<label>Логотип як водяний знак<input type="file" id="wmfile" accept="image/*"></label>
+<label>Помітність знака<input type="range" id="wmop" min="0.05" max="0.5" step="0.05" value="0.15"></label>
+<label>Штамп з підписами<select id="stamp"><option value="">Без штампа</option><option value="last">На останньому аркуші</option><option value="first">На першому аркуші</option><option value="all">На кожному аркуші</option></select></label>
+<label>Організація<input id="org"></label><label>Виконав<input id="p1"></label><label>Перевірив<input id="p2"></label><label>Затвердив<input id="p3"></label><label>Дата<input id="date"></label>
+<label>Мій підпис картинкою (PNG)<input type="file" id="sigfile" accept="image/*"></label>
+<button id="clr">Прибрати картинки</button></details>
+<details open><summary>KML і позначки</summary>
+<label>Точки з приладу (№, X, Y, H, код)<input type="file" id="csv" accept=".csv,.txt"></label>
+<label>Імпорт KML<input type="file" id="kml" accept=".kml" multiple></label>
+<div class="row"><select id="msym"></select><button id="mark">Ставити на карту</button></div>
+<div id="groups"></div></details>
+</aside>
+<main><nav><button id="build">Побудувати карту</button><button id="tab">Вибір області / аркуші</button><button id="dxf">Експорт DXF</button><button id="print">Друк / PDF</button><button id="save">Завантажити PDF</button><span id="msg">Наведіть рамку на потрібне місце.</span></nav>
+<div id="map"></div><div id="view"><div id="sheets"></div></div></main><div id="paper"></div>
+<svg width="0" height="0" style="position:absolute" id="store"></svg>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
+<script>
+const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const SYM={'Точка':'<circle r=".9" fill="#000"/>','Геопункт':'<path d="M0-1.8L1.6 1H-1.6Z" fill="#fff"/><circle r=".3" fill="#000"/>','Колодязь':'<circle r="1.2" fill="#fff"/><circle r=".35" fill="#000"/>','Дерево':'<circle cy="-.6" r="1" fill="#fff"/><path d="M0 .4V1.6M-.7 1.6H.7"/>','Опора':'<path d="M-.9-.9H.9V.9H-.9ZL.9 .9M.9-.9L-.9 .9" fill="#fff"/>','Ліхтар':'<path d="M0 1.6V-1H1" fill="none"/><circle cx="1.3" cy="-1" r=".45"/>','Гідрант':'<circle r="1.2" fill="#fff"/><path d="M-.6-.6V.6M.6-.6V.6M-.6 0H.6"/>','Зупинка':'<rect x="-1.4" y="-1.4" width="2.8" height="2.8" fill="#000"/><path d="M-.7 .8L0-.9L.7 .8M-.4 .2H.4" stroke="#fff" fill="none"/>','Прапорець':'<path d="M0 1.6V-2L2-1.2L0-.5"/>','Зірка':'<path d="M0-1.8L.5-.5H1.8L.8 .3L1.1 1.6L0 .8L-1.1 1.6L-.8 .3L-1.8-.5H-.5Z" fill="#000"/>','Хрест':'<path d="M-1.4 0H1.4M0-1.4V1.4" stroke-width=".55"/>','Ромб':'<path d="M0-1.5L1.5 0L0 1.5L-1.5 0Z" fill="#000"/>'};
+const sym=(n,x,y)=>`<g transform="translate(${x} ${y})" stroke="#000" stroke-width=".25">${SYM[n]}</g>`;
+const LINE={'суцільна':[.5,''],'товста':[1.3,''],'штрихова':[.5,'3 1.5'],'штрихпунктирна':[.5,'4 1 .6 1'],'пунктирна':[.7,'.7 1']};
+const FILL={'без заливки':'none','штриховка':'url(#hatch)','сіра':'#bbb','чорна':'#000'};
+const st=(s,w,d,f='none')=>`fill="${f}" stroke="${s}" stroke-width="${w}"`+(d?` stroke-dasharray="${d}"`:'');
+/* id, назва, тип (a площа, l лінія, p точка), теги, стиль або значок, увімкнено */
+const L_=[['green','Зелені зони','a',{landuse:'forest|grass|meadow|orchard|cemetery',leisure:'park|garden',natural:'wood|scrub'},st('#777',.15,'','url(#green)'),1],
+['water','Водойми','a',{natural:'water',waterway:'riverbank'},st('#000',.1,'','#111'),1],
+['stream','Річки, канали','l',{waterway:'river|stream|canal|ditch|drain'},st('#000',.4),1],
+['fence','Огорожі, стіни','l',{barrier:'fence|wall'},st('#000',.15,'1.5 .5'),0],
+['power','Лінії електропередач','l',{power:'line|minor_line'},st('#000',.25,'5 1 .5 1'),0],
+['path','Стежки','l',{highway:'footway|path|track|cycleway|steps|bridleway'},st('#555',.2,'1.2 .7'),1],
+['street','Вулиці, проїзди','l',{highway:'residential|unclassified|service|living_street|pedestrian'},st('#333',.4),1],
+['road','Головні дороги','l',{highway:'(motorway|trunk|primary|secondary|tertiary)(_link)?'},st('#222',1.1),1],
+['rail','Залізниці, трамвай','l',{railway:'rail|tram|light_rail|narrow_gauge'},st('#000',1),1],
+['bld','Будівлі','a',{building:'.*'},'',1],
+['tree','Дерева','p',{natural:'tree'},'Дерево',0],['manhole','Колодязі, люки','p',{man_made:'manhole',manhole:'.*'},'Колодязь',0],['pole','Опори','p',{power:'pole|tower'},'Опора',0],['lamp','Ліхтарі','p',{highway:'street_lamp'},'Ліхтар',0],['hydrant','Гідранти','p',{emergency:'fire_hydrant'},'Гідрант',0],['stop','Зупинки','p',{highway:'bus_stop'},'Зупинка',1],['geo','Геодезичні пункти','p',{man_made:'survey_point'},'Геопункт',1]];
+$('layers').innerHTML=L_.map(l=>`<label><input type="checkbox" id="l_${l[0]}" ${l[5]?'checked':''}> ${l[1]}</label>`).join('');
+$('msym').innerHTML=Object.keys(SYM).map(k=>`<option value="${k}">${k}</option>`).join('');
+
+let data=[],fr=null,groups=[],marking=false,SVG='',PAGES=[];
+const map=L.map('map',{maxZoom:19}).setView([50.4501,30.5234],15);
+document.addEventListener('securitypolicyviolation',()=>$('msg').textContent='Цей перегляд блокує інтернет. Завантажте файл і відкрийте його в браузері.');
+const inChat=window.self!==window.top,CHAT='У перегляді чату карта й дані OSM не працюють. Завантажте файл і відкрийте його в Chrome або Firefox.';
+if(inChat)$('msg').textContent=CHAT;
+else try{L.maplibreGL({style:'https://tiles.openfreemap.org/styles/positron'}).addTo(map);map.attributionControl.addAttribution('OpenFreeMap © OpenMapTiles, дані OpenStreetMap')}catch(e){$('msg').textContent='Підкладка не завантажилась.'}
+const frame=L.layerGroup().addTo(map),marks=L.layerGroup().addTo(map);
+function cfg(){const S=+$('S').value,land=$('ori').value=='l',c=Math.min(8,+$('cols').value||1),r=Math.min(8,+$('rows').value||1),pw=land?283:196,ph=land?196:283;return{S,land,c,r,pw,ph,W:c*pw,H:r*ph}}
+function box(o,c){const h=o.H*o.S/2000/111320,w=o.W*o.S/2000/(111320*Math.cos(c.lat*Math.PI/180));return[c.lat-h,c.lng-w,c.lat+h,c.lng+w]}
+function drawFrame(){const o=cfg(),b=box(o,map.getCenter()),dy=(b[2]-b[0])/o.r,dx=(b[3]-b[1])/o.c;frame.clearLayers();
+for(let j=0;j<o.r;j++)for(let i=0;i<o.c;i++)L.rectangle([[b[0]+j*dy,b[1]+i*dx],[b[0]+(j+1)*dy,b[1]+(i+1)*dx]],{color:'#000',weight:2,fill:false,interactive:false}).addTo(frame);
+$('size').textContent=`На місцевості ${Math.round(o.W*o.S/1000)} × ${Math.round(o.H*o.S/1000)} м, аркушів: ${o.c*o.r}`}
+map.on('move',drawFrame);drawFrame();
+['S','cols','rows','ori'].forEach(i=>$(i).onchange=()=>{drawFrame();const b=box(cfg(),map.getCenter());map.fitBounds([[b[0],b[1]],[b[2],b[3]]]);if(fr)$('msg').textContent='Розмір змінено — натисніть «Побудувати карту» ще раз.'});
+
+const R=Math.PI/180;
+/* WGS 84 -> УСК-2000: EPSG "UCS-2000 to WGS 84 (2)", зсуви 24, -121, -76 */
+function toUCS(lat,lon){const p=lat*R,l=lon*R,N=6378137/Math.sqrt(1-.00669438*Math.sin(p)**2),X=N*Math.cos(p)*Math.cos(l)-24,Y=N*Math.cos(p)*Math.sin(l)+121,Z=N*(1-.00669438)*Math.sin(p)+76,e=.00669342,r=Math.hypot(X,Y);let q=Math.atan2(Z,r*(1-e));for(let i=0;i<4;i++)q=Math.atan2(Z+e*6378245/Math.sqrt(1-e*Math.sin(q)**2)*Math.sin(q),r);return[q/R,Math.atan2(Y,X)/R]}
+function crs(lon){const t=$('crs').value;
+if(t=='utm'){const z=Math.floor(lon/6)+31;return{name:`UTM ${z}, WGS 84`,l0:z*6-183,k:.9996,x0:5e5,y0:0}}
+if(t=='msk')return{ucs:1,name:'МСК (УСК-2000)',l0:+$('l0').value,k:+$('k0').value||1,x0:+$('x0').value,y0:+$('y0').value};
+const z=t=='6'?Math.floor(lon/6)+1:Math.round(lon/3);return{ucs:1,name:`УСК-2000, зона ${z}`,l0:t=='6'?z*6-3:z*3,k:1,x0:z*1e6+5e5,y0:0}}
+function utm(lat,lon,z){let a=6378137,e=.00669438;if(z.ucs){[lat,lon]=toUCS(lat,lon);a=6378245;e=.00669342}
+const f=e/(1-e),p=lat*R,c=Math.cos(p),T=Math.tan(p)**2,N=a/Math.sqrt(1-e*Math.sin(p)**2),C=f*c*c,A=c*(lon-z.l0)*R;
+const M=a*((1-e/4-3*e*e/64-5*e**3/256)*p-(3*e/8+3*e*e/32+45*e**3/1024)*Math.sin(2*p)+(15*e*e/256+45*e**3/1024)*Math.sin(4*p)-35*e**3/3072*Math.sin(6*p));
+return[z.k*N*(A+(1-T+C)*A**3/6+(5-18*T+T*T+72*C-58*f)*A**5/120)+z.x0,z.k*(M+N*Math.tan(p)*(A*A/2+(5-T+9*C+4*C*C)*A**4/24+(61-58*T+T*T+600*C-330*f)*A**6/720))+z.y0]}
+const same=(a,b)=>a[0]==b[0]&&a[1]==b[1];
+function join(s){const r=[];while(s.length){let a=s.pop(),f=1;while(f&&!same(a[0],a.at(-1))){f=0;for(let i=0;i<s.length;i++){let b=s[i];if(same(b.at(-1),a.at(-1)))b=[...b].reverse();if(same(b[0],a.at(-1))){a=a.concat(b.slice(1));s.splice(i,1);f=1;break}}}r.push(a)}return r}
+const ll=g=>g.map(p=>[p.lat,p.lon]);
+function rings(el){if(el.type=='node')return[[[el.lat,el.lon]]];if(el.geometry)return[ll(el.geometry)];const m=(el.members||[]).filter(m=>m.geometry&&m.type=='way');return[...join(m.filter(x=>x.role!='inner').map(x=>ll(x.geometry))),...join(m.filter(x=>x.role=='inner').map(x=>ll(x.geometry)))]}
+const match=(t,l)=>Object.entries(l[3]).some(([k,v])=>t[k]&&RegExp('^('+v+')$').test(t[k]));
+const newGroup=(name,s='Прапорець')=>{const g={name,sym:s,line:'суцільна',fill:'без заливки',labels:true,on:true,feats:[]};groups.push(g);return g};
+
+$('build').onclick=async()=>{const o=cfg(),c=map.getCenter(),b=box(o,c),m=[(b[2]-b[0])*.08,(b[3]-b[1])*.08],bb=`(${b[0]-m[0]},${b[1]-m[1]},${b[2]+m[0]},${b[3]+m[1]})`;
+const km=o.W*o.H*(o.S/1e6)**2;if(km>30&&!confirm(tx(`Область ${km.toFixed(0)} км². Завантаження може бути довгим або не вдатися. Продовжити?`)))return;
+let q='';for(const l of L_)if($('l_'+l[0]).checked)for(const[k,v]of Object.entries(l[3])){const f=v=='.*'?`["${k}"]`:`["${k}"~"^(${v})$"]`;q+=(l[2]=='p'?'node':l[2]=='l'?'way':'wr')+f+bb+';'}
+const custom=$('tags').value.split('\n').map(s=>s.trim().replace(/"/g,'')).filter(Boolean);
+for(const t of custom){const[k,v]=t.split('=');q+=`nwr["${k}"${v?`="${v}"`:''}]${bb};`}
+if(!q){q='node(0,0,0,0);'}
+$('msg').textContent='Завантажую дані OSM…';$('build').disabled=true;
+let j;for(const u of['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter']){try{const r=await fetch(u,{method:'POST',body:new URLSearchParams({data:`[out:json][timeout:120];(${q});out geom;`})});if(!r.ok)throw 0;j=await r.json();if(j.remark)throw 0;break}catch(e){j=null}}
+$('build').disabled=false;if(!j){$('msg').textContent=inChat?CHAT:'Сервер OSM не відповів. Зменште область або спробуйте за хвилину.';return}
+data=j.elements;fr={lat:c.lat,lng:c.lng};
+groups=groups.filter(g=>!g.tag||custom.includes(g.tag));
+for(const t of custom){let g=groups.find(g=>g.tag==t);if(!g){g=newGroup(t,'Ромб');g.tag=t;g.labels=false}const[k,v]=t.split('=');
+g.feats=data.filter(e=>e.tags&&k in e.tags&&(!v||e.tags[k]==v)).flatMap(e=>rings(e).map(p=>({t:e.type=='node'?'p':p.length>2&&same(p[0],p.at(-1))?'a':'l',p:[p],n:e.tags.name||''})))}
+$('msg').textContent=`Готово: ${data.length} об’єктів.`;list();render();show(true)};
+
+function render(){if(!fr)return;const o=cfg(),{S,W,H}=o,z=crs(fr.lng),[cx,cy]=utm(fr.lat,fr.lng,z),k=1000/S;
+const P=([a,b])=>{const[x,y]=utm(a,b,z);return[+((x-cx)*k+W/2).toFixed(2),+(H/2-(y-cy)*k).toFixed(2)]};
+const d=(rs,close)=>rs.map(r=>'M'+r.map(P).join('L')+(close?'Z':'')).join('');
+let out='',pts='',txt='';const leg=[],used={},halo='paint-order="stroke" stroke="#fff" stroke-width=".7"';
+for(const l of L_){const[id,name,type,,style]=l;if(!$('l_'+id).checked)continue;
+const els=data.filter(e=>e.tags&&match(e.tags,l)&&(type!='p'||e.type=='node'));if(!els.length)continue;
+if(type=='p'){els.forEach(e=>pts+=sym(style,...P([e.lat,e.lon])));leg.push([name,sym(style,5,2)]);continue}
+const s=id=='bld'?st('#000',.18,'',$('bfill').value):style,p=els.map(e=>d(rings(e),type=='a')).join(''),extra=id=='rail'?st('#fff',.55,'2 2'):'';
+out+=`<path d="${p}" ${s} fill-rule="evenodd" stroke-linejoin="round"/>`+(extra?`<path d="${p}" ${extra}/>`:'');
+const sp=type=='a'?'M0 0H10V4H0Z':'M0 2H10';leg.push([name,`<path d="${sp}" ${s}/>`+(extra?`<path d="${sp}" ${extra}/>`:'')])}
+let n=0;for(const e of data){const t=e.tags||{};
+if($('nums').checked&&$('l_bld').checked&&t.building&&t['addr:housenumber']&&e.geometry){const q=e.geometry.map(g=>P([g.lat,g.lon])),x=q.reduce((a,p)=>a+p[0],0)/q.length,y=q.reduce((a,p)=>a+p[1],0)/q.length;txt+=`<text x="${x}" y="${y+.6}" font-size="1.8" text-anchor="middle" ${halo}>${esc(t['addr:housenumber'])}</text>`}
+if($('names').checked&&t.highway&&t.name&&e.geometry){let q=e.geometry.map(g=>P([g.lat,g.lon]));let len=0;for(let i=1;i<q.length;i++)len+=Math.hypot(q[i][0]-q[i-1][0],q[i][1]-q[i-1][1]);
+const a=q[Math.floor(q.length/2)],u=used[t.name]||(used[t.name]=[]);if(len<t.name.length*1.3||u.some(p=>Math.hypot(p[0]-a[0],p[1]-a[1])<90))continue;u.push(a);if(q[0][0]>q.at(-1)[0])q.reverse();
+txt+=`<path id="n${++n}" d="M${q.join('L')}" fill="none"/><text font-size="2.6" ${halo}><textPath href="#n${n}" startOffset="50%" text-anchor="middle">${esc(t.name)}</textPath></text>`}}
+for(const g of groups){if(!g.on||!g.feats.length)continue;const[w,da]=LINE[g.line],s=st('#000',w,da,FILL[g.fill]),types=new Set(g.feats.map(f=>f.t));
+for(const f of g.feats){if(f.t=='p')pts+=sym(g.sym,...P(f.p[0][0]));else out+=`<path d="${d(f.p,f.t=='a')}" ${f.t=='a'?s:st('#000',w,da)} fill-rule="evenodd"/>`;
+if(g.labels&&f.n){const[x,y]=P(f.p[0][0]);txt+=`<text x="${x+2}" y="${y-1}" font-size="2.6" font-weight="bold" ${halo}>${esc(f.n)}</text>`}}
+let i='';if(types.has('a'))i=`<path d="M0 0H10V4H0Z" ${s}/>`;else if(types.has('l'))i=`<path d="M0 2H10" ${st('#000',w,da)}/>`;if(types.has('p'))i+=sym(g.sym,5,2);leg.push([g.name,i])}
+const nice=v=>{const p=10**Math.floor(Math.log10(v));return(v/p<2?1:v/p<5?2:5)*p};
+if($('grid').checked){const step=nice(100/k),x0=cx-W/2/k,y0=cy-H/2/k,xs=[],ys=[];for(let x=Math.ceil(x0/step)*step;x<x0+W/k;x+=step)xs.push([x,(x-x0)*k]);for(let y=Math.ceil(y0/step)*step;y<y0+H/k;y+=step)ys.push([y,H-(y-y0)*k]);
+for(const[,x]of xs)for(const[,y]of ys)txt+=`<path d="M${x-3} ${y}h6M${x} ${y-3}v6" stroke="#000" stroke-width=".2"/>`;
+for(const[v,x]of xs)txt+=`<text x="${x}" y="${H-1.5}" font-size="2.5" text-anchor="middle" ${halo}>Y ${Math.round(v)}</text>`;
+for(const[v,y]of ys)txt+=`<text x="1.5" y="${y-1}" font-size="2.5" ${halo}>X ${Math.round(v)}</text>`}
+if($('leg').value){const bw=68,bh=31+leg.length*6,p=$('leg').value,x=p[1]=='l'?5:W-bw-5,y=p[0]=='t'?5:H-bh-5-(p=='br'&&$('stamp').value?48:0),m=nice(30/k),bar=m*k;
+txt+=`<g transform="translate(${x} ${y})"><rect width="${bw}" height="${bh}" fill="#fff" stroke="#000" stroke-width=".5"/><text x="3" y="6" font-size="4" font-weight="bold">${esc($('title').value)}</text><text x="3" y="11" font-size="3">${tx('Масштаб')} 1:${S}, ${tx(z.name)}</text><path d="M3 15h${bar}v2h-${bar}Z" fill="none" stroke="#000" stroke-width=".3"/><path d="M3 15h${bar/2}v2h-${bar/2}Z"/><text x="${bar+5}" y="17" font-size="3">${m} ${LI?'m':'м'}</text><path d="M${bw-6} 13l2 8l-2-2l-2 2Z"/><text x="${bw-6}" y="25" font-size="3" text-anchor="middle">${LI?'N':'Пн'}</text>`+leg.map((l,i)=>`<g transform="translate(3 ${24+i*6})">${l[1]}<text x="13" y="3.2" font-size="3">${esc(tx(l[0]))}</text></g>`).join('')+`<text x="3" y="${bh-2}" font-size="2.4">${tx('Дані © учасники OpenStreetMap')}</text></g>`}
+SVG=`<defs><pattern id="hatch" width="1.2" height="1.2" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V1.2" stroke="#000" stroke-width=".35"/></pattern><pattern id="green" width="3" height="3" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".3" fill="#777"/></pattern><g id="m" font-family="PT Sans Narrow,Arial Narrow,sans-serif">${out+pts+txt}</g></defs>`;
+$('store').innerHTML=SVG;
+const sw=o.land?297:210,sh=o.land?210:297;let h='',pr='';PAGES=[];
+for(let j=0;j<o.r;j++)for(let i=0;i<o.c;i++){const b=`<rect width="${sw}" height="${sh}" fill="#fff"/><svg x="7" y="7" width="${o.pw}" height="${o.ph}" viewBox="${i*o.pw} ${j*o.ph} ${o.pw} ${o.ph}"><use href="#m"/></svg><rect x="7" y="7" width="${o.pw}" height="${o.ph}" fill="none" stroke="#000" stroke-width="${$('stamp').value?.8:.3}"/><text x="7" y="${sh-2.5}" font-size="3">${tx('Аркуш')} ${j*o.c+i+1}: ${tx('ряд')} ${j+1}, ${tx('колонка')} ${i+1}. ${tx('Масштаб')} 1:${S}</text>`+ruler(sw,sh)+extras(o,j*o.c+i,sw,sh);
+/* альбомний аркуш повертаємо на 90°, щоб сторінка завжди була книжковою */
+const r=o.land?`<g transform="translate(210 0) rotate(90)">${b}</g>`:b;PAGES.push(r);
+h+=`<svg class="sheet" viewBox="0 0 ${sw} ${sh}">${b}</svg>`;pr+=`<svg class="sheet" viewBox="0 0 210 297">${r}</svg>`}
+$('sheets').innerHTML=h;$('paper').innerHTML=pr;$('sheets').style.gridTemplateColumns=`repeat(${o.c},minmax(0,1fr))`}
+
+let wmImg='',sigImg='';
+function extras(o,n,sw,sh){const v=$('wm').value,op=$('wmop').value,at=$('stamp').value,N=o.c*o.r;let t='';
+if(wmImg)t+=`<image href="${wmImg}" x="${sw/2-60}" y="${sh/2-60}" width="120" height="120" opacity="${op}"/>`;
+if(v)t+=`<text transform="translate(${sw/2} ${sh/2}) rotate(-45)" text-anchor="middle" font-family="Arial Narrow,sans-serif" font-size="${Math.min(28,380/v.length)}" font-weight="bold" opacity="${op}">${esc(v)}</text>`;
+if(at=='all'||at=='first'&&!n||at=='last'&&n==N-1){
+const T=(x,y,s,max,f=3,b='')=>`<text x="${x}" y="${y}" font-size="${f}" ${b}${s.length*f*.5>max?` textLength="${max}" lengthAdjust="spacingAndGlyphs"`:''}>${esc(s)}</text>`,B='font-weight="bold" ';
+t+=`<g transform="translate(${sw-127} ${sh-53})" font-family="PT Sans Narrow,Arial Narrow,sans-serif"><rect width="120" height="46" fill="#fff" stroke="#000" stroke-width=".8"/><path d="M0 8H120M0 18H120M0 25H120M0 32H120M0 39H120M24 18V39M64 18V39M96 18V39M40 39V46M68 39V46M96 39V46" stroke="#000" stroke-width=".3" fill="none"/>`
++T(2,5.5,$('org').value,116,4,B)+T(2,14.5,$('title').value,116,4.5,B)
++['Виконав','Перевірив','Затвердив'].map((r,i)=>T(2,23+i*7,tx(r),21)+T(26,23+i*7,$('p'+(i+1)).value,36)+T(98,23+i*7,$('date').value,21)).join('')
++(sigImg?`<image href="${sigImg}" x="66" y="17" width="28" height="9"/>`:'')
++T(2,43.5,`${tx('Масштаб')} 1:${o.S}`,36)+T(42,43.5,`${tx('Аркуш')} ${n+1}`,24)+T(70,43.5,`${tx('Аркушів')} ${N}`,24)+T(104,43.5,tx('М.П.'),14)+'</g>'}
+return t}
+$('date').value=new Date().toLocaleDateString('uk-UA');
+['wm','wmop','stamp','org','p1','p2','p3','date'].forEach(i=>$(i).addEventListener('change',render));
+const pic=(id,set)=>$(id).onchange=e=>{const f=e.target.files[0],r=new FileReader();if(!f){set('');return render()}r.onload=()=>{set(r.result);render()};r.readAsDataURL(f)};
+pic('wmfile',v=>wmImg=v);pic('sigfile',v=>sigImg=v);
+$('clr').onclick=()=>{wmImg=sigImg='';$('wmfile').value=$('sigfile').value='';render()};
+const ruler=(w,h)=>`<path d="M${w-107} ${h-4.5}v1.5h100v-1.5" fill="none" stroke="#000" stroke-width=".25"/><text x="${w-57}" y="${h-4}" font-size="2.6" text-anchor="middle">${tx('Контроль друку 100 мм')}. © OpenStreetMap</text>`;
+['crs','l0','x0','y0','k0'].forEach(i=>$(i).addEventListener('change',render));
+function inv(E,N,z){let{lat:a,lng:o}=map.getCenter();for(let i=0;i<9;i++){const[x,y]=utm(a,o,z);a+=(N-y)/111320;o+=(E-x)/(111320*Math.cos(a*R))}return[a,o]}
+$('csv').onchange=async ev=>{const file=ev.target.files[0];if(!file)return;const by={},all=[],z=crs(map.getCenter().lng);
+for(const line of(await file.text()).split('\n')){const t=line.trim(),f=/[;\t]/.test(t)?t.split(/[;\t]/):/\s/.test(t)&&!/,\s/.test(t)?t.split(/\s+/):t.split(',');
+const[n,X,Y,H,code]=f.map(v=>v.trim()),x=parseFloat((X||'').replace(',','.')),y=parseFloat((Y||'').replace(',','.'));if(!isFinite(x)||!isFinite(y))continue;
+const key=code||'Точки зйомки';by[key]=by[key]||newGroup(key,Object.keys(SYM).find(k=>k.toLowerCase()==key.toLowerCase())||'Точка');
+const q=inv(y,x,z);if(!(Math.abs(q[0])<85&&Math.abs(q[1])<180))continue;all.push(q);by[key].feats.push({t:'p',p:[[q]],n:n+(H?' / '+H:'')})}
+ev.target.value='';if(!all.length){$('msg').textContent='Точок не прочитано. Перевірте формат: №, X, Y, H, код.';return}
+show(false);map.fitBounds(all);list();render();$('msg').textContent=`Імпортовано точок: ${all.length} (${z.name}). Перевірте, чи вони на своєму місці.`};
+$('dxf').onclick=()=>{const z=crs((fr||map.getCenter()).lng),h=cfg().S/500;let out='';
+const w=(...a)=>a.forEach(v=>out+=v+'\n'),P=q=>utm(q[0],q[1],z).map(v=>v.toFixed(3)),
+U=t=>String(t).replace(/[^\x20-\x7e]/g,c=>'\\U+'+c.charCodeAt(0).toString(16).padStart(4,'0').toUpperCase()),
+line=(pts,l)=>{w(0,'POLYLINE',8,l,66,1,70,0);for(const q of pts){const[x,y]=P(q);w(0,'VERTEX',8,l,10,x,20,y)}w(0,'SEQEND',8,l)},
+point=(q,l,n)=>{const[x,y]=P(q);w(0,'POINT',8,l,10,x,20,y);if(n)w(0,'TEXT',8,l,10,x,20,y,40,h,1,U(n))};
+w(0,'SECTION',2,'ENTITIES');
+for(const l of L_)if($('l_'+l[0]).checked)for(const e of data)if(e.tags&&match(e.tags,l)){const name=l[0].toUpperCase();if(l[2]!='p')rings(e).forEach(r=>line(r,name));else if(e.type=='node')point([e.lat,e.lon],name)}
+groups.filter(g=>g.on).forEach((g,i)=>g.feats.forEach(f=>f.t=='p'?point(f.p[0][0],'USER'+(i+1),f.n):f.p.forEach(r=>line(r,'USER'+(i+1)))));
+w(0,'ENDSEC',0,'EOF');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([out]));a.download='karta.dxf';a.click()};
+function show(v){$('view').style.display=v?'block':'none';$('map').style.display=v?'none':'';if(!v)map.invalidateSize()}
+$('tab').onclick=()=>show($('view').style.display!='block');
+$('print').onclick=()=>{if(!fr)return $('msg').textContent='Спочатку побудуйте карту.';show(true);print()};
+$('save').onclick=async()=>{if(!fr)return $('msg').textContent='Спочатку побудуйте карту.';
+$('save').disabled=true;try{const pdf=new jspdf.jsPDF({unit:'mm',format:'a4',orientation:'portrait'}),cv=document.createElement('canvas');cv.width=2480;cv.height=3508;const g=cv.getContext('2d');
+for(let n=0;n<PAGES.length;n++){$('msg').textContent=`Готую PDF: аркуш ${n+1} з ${PAGES.length}…`;const img=new Image();
+await new Promise((ok,no)=>{img.onload=ok;img.onerror=no;img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="2480" height="3508" viewBox="0 0 210 297" font-family="Arial Narrow,sans-serif">${SVG}${PAGES[n]}</svg>`)});
+g.drawImage(img,0,0,2480,3508);if(n)pdf.addPage('a4','portrait');pdf.addImage(cv.toDataURL('image/jpeg',.92),'JPEG',0,0,210,297)}
+pdf.save('karta-A4.pdf');$('msg').textContent='PDF готовий. Друкуйте в масштабі 100%.'}
+catch(e){$('msg').textContent='PDF не створився. Натисніть «Друк / PDF» і виберіть «Зберегти як PDF».'}
+$('save').disabled=false};
+['title','bfill','leg','names','nums','grid',...L_.map(l=>'l_'+l[0])].forEach(i=>$(i).addEventListener('change',render));
+
+function list(){$('groups').innerHTML='';marks.clearLayers();groups.forEach(g=>{
+for(const f of g.feats)if(g.on)f.t=='p'?L.circleMarker(f.p[0][0],{color:'#000',radius:5}).bindTooltip(esc(f.n||g.name)).addTo(marks):L.polyline(f.p,{color:'#000',weight:3}).addTo(marks);
+const e=document.createElement('div'),opt=(o,v)=>Object.keys(o).map(k=>`<option value="${k}" ${k==v?'selected':''}>${k}</option>`).join('');e.className='g';
+e.innerHTML=`<label>Підпис у легенді<input data-k="name" value="${esc(g.name)}"></label><label>Значок точок<select data-k="sym">${opt(SYM,g.sym)}</select></label><div class="row"><label>Лінія<select data-k="line">${opt(LINE,g.line)}</select></label><label>Площа<select data-k="fill">${opt(FILL,g.fill)}</select></label></div><label><input type="checkbox" data-k="on" ${g.on?'checked':''}> Показувати (${g.feats.length})</label><label><input type="checkbox" data-k="labels" ${g.labels?'checked':''}> Підписи об’єктів</label><button>Видалити</button>`;
+e.querySelectorAll('[data-k]').forEach(i=>i.onchange=()=>{g[i.dataset.k]=i.type=='checkbox'?i.checked:i.value;list();render()});
+e.querySelector('button').onclick=()=>{groups.splice(groups.indexOf(g),1);list();render()};$('groups').append(e)})}
+
+$('kml').onchange=async ev=>{const all=[];for(const file of ev.target.files){const x=new DOMParser().parseFromString(await file.text(),'text/xml'),by=new Map();
+const tag=(e,n)=>[...e.getElementsByTagNameNS('*',n)],own=(e,n)=>[...e.children].find(c=>c.localName==n)?.textContent.trim();
+const coords=e=>tag(e,'coordinates').flatMap(c=>c.textContent.trim().split(/\s+/).map(s=>{const[o,a]=s.split(',').map(Number);return[a,o]})).filter(p=>isFinite(p[0])&&isFinite(p[1]));
+for(const pm of tag(x,'Placemark')){const key=pm.parentNode;let g=by.get(key);if(!g){g=newGroup(own(key,'name')||file.name.replace(/\.kml$/i,''));by.set(key,g)}
+const n=own(pm,'name')||'',add=(t,p)=>{if(p[0]?.length){g.feats.push({t,p,n});all.push(...p[0])}};
+tag(pm,'Point').forEach(e=>add('p',[coords(e)]));tag(pm,'LineString').forEach(e=>add('l',[coords(e)]));
+tag(pm,'Polygon').forEach(e=>add('a',tag(e,'LinearRing').map(coords)))}}
+ev.target.value='';if(!all.length){$('msg').textContent='У KML не знайдено точок, ліній чи полігонів.';return}
+show(false);map.fitBounds(all);list();render();$('msg').textContent='KML додано. Перевірте рамку й натисніть «Побудувати карту».'};
+
+$('mark').onclick=()=>{marking=!marking;$('mark').classList.toggle('on',marking);show(false)};
+map.on('click',e=>{if(!marking)return;const s=$('msym').value,n=prompt(tx('Підпис позначки (можна залишити порожнім):'),'');if(n===null)return;
+let g=groups.find(g=>g.manual==s);if(!g){g=newGroup(s,s);g.manual=s}g.feats.push({t:'p',p:[[[e.latlng.lat,e.latlng.lng]]],n});list();render()});
+$('find').onclick=async()=>{try{const j=await(await fetch('https://photon.komoot.io/api/?limit=1&q='+encodeURIComponent($('q').value))).json(),c=j.features[0].geometry.coordinates;show(false);map.setView([c[1],c[0]],16)}catch(e){$('msg').textContent='Місце не знайдено. Уточніть назву.'}};
+$('q').onkeydown=e=>{if(e.key=='Enter')$('find').click()};
+
+/* переклади: uk|en|zh|hi|es|ar|fr; де є лише en, його бачать усі інші мови */
+const D={};`Креслярня|Kresliarnia
+Місто, вулиця|City, street|城市、街道|शहर, सड़क|Ciudad, calle|مدينة، شارع|Ville, rue
+Знайти|Find|搜索|खोजें|Buscar|بحث|Chercher
+Масштаб і аркуші|Scale and sheets|比例尺与页面|पैमाना और पन्ने|Escala y hojas|المقياس والأوراق|Échelle et feuilles
+Масштаб|Scale|比例尺|पैमाना|Escala|المقياس|Échelle
+Аркушів вшир|Sheets across|横向页数|चौड़ाई में पन्ने|Hojas a lo ancho|أوراق بالعرض|Feuilles en largeur
+Увисоту|Sheets down|纵向页数|ऊँचाई में पन्ने|Hojas a lo alto|أوراق بالطول|Feuilles en hauteur
+Орієнтація А4|A4 orientation|A4 方向|A4 दिशा|Orientación A4|اتجاه A4|Orientation A4
+Книжкова|Portrait|纵向|खड़ा|Vertical|عمودي|Portrait
+Альбомна|Landscape|横向|आड़ा|Horizontal|أفقي|Paysage
+Система координат|Coordinate system|坐标系|निर्देशांक प्रणाली|Sistema de coordenadas|نظام الإحداثيات|Système de coordonnées
+УСК-2000, 6° зони|UCS-2000, 6° zones
+УСК-2000, 3° зони|UCS-2000, 3° zones
+МСК, свої параметри|Local CS (custom)
+Параметри МСК|Local CS parameters
+Осьовий меридіан, градуси|Central meridian, degrees
+Зсув Y (на схід), м|False easting, m
+Зсув X (на північ), м|False northing, m
+Масштабний коефіцієнт|Scale factor
+УСК-2000, зона {}|UCS-2000, zone {}
+МСК (УСК-2000)|Local CS (UCS-2000)
+Що брати з OSM|OSM layers|OSM 图层|OSM परतें|Capas de OSM|طبقات OSM|Couches OSM
+Свої теги, по одному в рядку|Custom tags, one per line|自定义标签，每行一个|अपने टैग, हर पंक्ति में एक|Etiquetas propias, una por línea|وسوم مخصصة، واحد بكل سطر|Tags personnalisés, un par ligne
+Оформлення|Style|样式|शैली|Estilo|المظهر|Style
+Назва карти|Map title|地图标题|नक्शे का शीर्षक|Título del mapa|عنوان الخريطة|Titre de la carte
+Топографічний план|Topographic plan|地形图|स्थलाकृतिक योजना|Plano topográfico|مخطط طبوغرافي|Plan topographique
+Будівлі|Buildings|建筑|इमारतें|Edificios|المباني|Bâtiments
+Контур і світла заливка|Outline, light fill|轮廓和浅色填充|रूपरेखा, हल्का भराव|Contorno y relleno claro|إطار وتعبئة فاتحة|Contour et fond clair
+Тільки контур|Outline only|仅轮廓|केवल रूपरेखा|Solo contorno|إطار فقط|Contour seul
+Штриховка|Hatched|斜线填充|रेखांकित|Rayado|تظليل|Hachures
+Чорні|Black|黑色|काला|Negro|أسود|Noir
+Легенда|Legend|图例|संकेत-सूची|Leyenda|مفتاح الخريطة|Légende
+Знизу ліворуч|Bottom left|左下|नीचे बाएँ|Abajo izquierda|أسفل اليسار|En bas à gauche
+Знизу праворуч|Bottom right|右下|नीचे दाएँ|Abajo derecha|أسفل اليمين|En bas à droite
+Зверху ліворуч|Top left|左上|ऊपर बाएँ|Arriba izquierda|أعلى اليسار|En haut à gauche
+Зверху праворуч|Top right|右上|ऊपर दाएँ|Arriba derecha|أعلى اليمين|En haut à droite
+Без легенди|No legend|无图例|बिना संकेत-सूची|Sin leyenda|بدون مفتاح|Sans légende
+Назви вулиць|Street names|街道名称|सड़क के नाम|Nombres de calles|أسماء الشوارع|Noms des rues
+Номери будинків|House numbers|门牌号|मकान नंबर|Números de casa|أرقام المنازل|Numéros
+Координатна сітка|Coordinate grid|坐标网格|निर्देशांक जाल|Cuadrícula|شبكة الإحداثيات|Grille
+Документ і водяний знак|Document and watermark|文档与水印|दस्तावेज़ और वॉटरमार्क|Documento y marca de agua|المستند والعلامة المائية|Document et filigrane
+Водяний знак, текст|Watermark text|水印文字|वॉटरमार्क पाठ|Texto de marca de agua|نص العلامة المائية|Texte du filigrane
+Логотип як водяний знак|Logo watermark|徽标水印|लोगो वॉटरमार्क|Logo como marca|شعار كعلامة مائية|Logo en filigrane
+Помітність знака|Watermark opacity|水印透明度|वॉटरमार्क गहराई|Opacidad|الشفافية|Opacité
+Штамп з підписами|Title block|图签|शीर्षक खंड|Cajetín|خانة البيانات|Cartouche
+Без штампа|None|无|कोई नहीं|Ninguno|بدون|Aucun
+На останньому аркуші|Last sheet|最后一页|अंतिम पन्ना|Última hoja|الورقة الأخيرة|Dernière feuille
+На першому аркуші|First sheet|第一页|पहला पन्ना|Primera hoja|الورقة الأولى|Première feuille
+На кожному аркуші|Every sheet|每一页|हर पन्ना|Todas las hojas|كل ورقة|Chaque feuille
+Організація|Organisation|单位|संस्था|Organización|الجهة|Organisme
+Виконав|Drawn by|绘制|बनाया|Dibujó|رسم|Dessiné par
+Перевірив|Checked by|审核|जाँचा|Revisó|راجع|Vérifié par
+Затвердив|Approved by|批准|अनुमोदित|Aprobó|اعتمد|Approuvé par
+Дата|Date|日期|तारीख|Fecha|التاريخ|Date
+Мій підпис картинкою (PNG)|Signature image (PNG)|签名图片 (PNG)|हस्ताक्षर चित्र (PNG)|Imagen de firma (PNG)|صورة التوقيع (PNG)|Image de signature (PNG)
+Прибрати картинки|Remove images|移除图片|चित्र हटाएँ|Quitar imágenes|إزالة الصور|Retirer les images
+KML і позначки|KML and markers|KML 与标记|KML और चिह्न|KML y marcas|KML والعلامات|KML et repères
+Точки з приладу (№, X, Y, H, код)|Survey points (No, X, Y, H, code)|测量点 (号, X, Y, H, 代码)|सर्वे बिंदु (क्रम, X, Y, H, कोड)|Puntos (N.º, X, Y, H, código)|نقاط المسح (رقم، X، Y، H، رمز)|Points levés (N°, X, Y, H, code)
+Імпорт KML|Import KML|导入 KML|KML आयात|Importar KML|استيراد KML|Importer KML
+Ставити на карту|Place on map|在地图上放置|नक्शे पर रखें|Colocar en el mapa|ضع على الخريطة|Placer sur la carte
+Побудувати карту|Build map|生成地图|नक्शा बनाएँ|Crear mapa|إنشاء الخريطة|Créer la carte
+Вибір області / аркуші|Area / sheets|区域 / 页面|क्षेत्र / पन्ने|Área / hojas|المنطقة / الأوراق|Zone / feuilles
+Експорт DXF|Export DXF|导出 DXF|DXF निर्यात|Exportar DXF|تصدير DXF|Exporter DXF
+Друк / PDF|Print / PDF|打印 / PDF|प्रिंट / PDF|Imprimir / PDF|طباعة / PDF|Imprimer / PDF
+Завантажити PDF|Download PDF|下载 PDF|PDF डाउनलोड|Descargar PDF|تنزيل PDF|Télécharger PDF
+Зелені зони|Green areas|绿地|हरित क्षेत्र|Zonas verdes|مساحات خضراء|Espaces verts
+Водойми|Water|水域|जलाशय|Agua|مسطحات مائية|Eau
+Річки, канали|Rivers, canals|河流、运河|नदी, नहर|Ríos, canales|أنهار وقنوات|Rivières, canaux
+Огорожі, стіни|Fences, walls|围栏、墙|बाड़, दीवार|Vallas, muros|أسوار وجدران|Clôtures, murs
+Лінії електропередач|Power lines|输电线|बिजली लाइन|Líneas eléctricas|خطوط الكهرباء|Lignes électriques
+Стежки|Paths|小路|पगडंडी|Senderos|ممرات|Sentiers
+Вулиці, проїзди|Streets|街道|गलियाँ|Calles|شوارع|Rues
+Головні дороги|Main roads|主干道|मुख्य सड़कें|Vías principales|طرق رئيسية|Routes principales
+Залізниці, трамвай|Rail, tram|铁路、电车|रेल, ट्राम|Tren, tranvía|سكك وترام|Rail, tram
+Дерева|Trees|树木|पेड़|Árboles|أشجار|Arbres
+Колодязі, люки|Manholes|井盖|मैनहोल|Pozos, registros|فتحات الصرف|Regards
+Опори|Poles|电杆|खंभे|Postes|أعمدة|Poteaux
+Ліхтарі|Street lamps|路灯|स्ट्रीट लाइट|Farolas|أعمدة إنارة|Lampadaires
+Гідранти|Hydrants|消防栓|हाइड्रेंट|Hidrantes|صنابير الحريق|Bouches d’incendie
+Зупинки|Bus stops|公交站|बस स्टॉप|Paradas|مواقف الحافلات|Arrêts de bus
+Геодезичні пункти|Survey markers|测量控制点|सर्वे चिह्न|Vértices geodésicos|نقاط جيوديسية|Repères géodésiques
+Підпис у легенді|Legend label|图例名称|सूची में नाम|Texto en leyenda|الاسم في المفتاح|Libellé
+Значок точок|Point symbol|点符号|बिंदु चिह्न|Símbolo|رمز النقاط|Symbole
+Лінія|Line|线型|रेखा|Línea|الخط|Ligne
+Площа|Area fill|面填充|क्षेत्र भराव|Relleno|التعبئة|Remplissage
+Показувати ({})|Show ({})|显示 ({})|दिखाएँ ({})|Mostrar ({})|إظهار ({})|Afficher ({})
+Підписи об’єктів|Object labels|对象标注|वस्तु के नाम|Rótulos|تسميات العناصر|Étiquettes
+Видалити|Delete|删除|हटाएँ|Eliminar|حذف|Supprimer
+Аркуш|Sheet|页|पन्ना|Hoja|ورقة|Feuille
+Аркушів|Sheets|总页数|कुल पन्ने|Hojas|الأوراق|Feuilles
+ряд|row|行|पंक्ति|fila|صف|ligne
+колонка|column|列|स्तंभ|columna|عمود|colonne
+М.П.|Seal|盖章|मुहर|Sello|الختم|Cachet
+Контроль друку 100 мм|Print check 100 mm|打印校验 100 mm|प्रिंट जाँच 100 mm|Control 100 mm|فحص الطباعة 100 mm|Contrôle 100 mm
+Дані © учасники OpenStreetMap|Data © OpenStreetMap contributors
+Точки зйомки|Survey points
+На місцевості {} × {} м, аркушів: {}|Ground {} × {} m, sheets: {}
+Наведіть рамку на потрібне місце.|Move the frame over your area.
+Розмір змінено — натисніть «Побудувати карту» ще раз.|Size changed: press “Build map” again.
+Область {} км². Завантаження може бути довгим або не вдатися. Продовжити?|Area is {} km². Loading may be slow or fail. Continue?
+Завантажую дані OSM…|Loading OSM data…
+Сервер OSM не відповів. Зменште область або спробуйте за хвилину.|OSM server did not respond. Use a smaller area or retry.
+Готово: {} об’єктів.|Done: {} objects.
+Спочатку побудуйте карту.|Build the map first.
+Готую PDF: аркуш {} з {}…|Making PDF: sheet {} of {}…
+PDF готовий. Друкуйте в масштабі 100%.|PDF ready. Print at 100%.
+PDF не створився. Натисніть «Друк / PDF» і виберіть «Зберегти як PDF».|PDF failed. Use Print and “Save as PDF”.
+У KML не знайдено точок, ліній чи полігонів.|No points, lines or polygons in the KML.
+KML додано. Перевірте рамку й натисніть «Побудувати карту».|KML added. Check the frame and press “Build map”.
+Підпис позначки (можна залишити порожнім):|Marker label (optional):
+Місце не знайдено. Уточніть назву.|Place not found.
+Точок не прочитано. Перевірте формат: №, X, Y, H, код.|No points read. Format: No, X, Y, H, code.
+Імпортовано точок: {} ({}). Перевірте, чи вони на своєму місці.|Points imported: {} ({}). Check their position.
+У перегляді чату карта й дані OSM не працюють. Завантажте файл і відкрийте його в Chrome або Firefox.|Maps do not load in this preview. Open the file in a browser.
+Цей перегляд блокує інтернет. Завантажте файл і відкрийте його в браузері.|This preview blocks the internet. Open the file in a browser.
+Підкладка не завантажилась.|Basemap failed to load.`.split('\n').forEach(l=>{const[k,...v]=l.split('|');D[k]=v});
+for(const[a,b]of Object.entries({'Колодязь':'Колодязі, люки','Дерево':'Дерева','Опора':'Опори','Ліхтар':'Ліхтарі','Гідрант':'Гідранти','Зупинка':'Зупинки','Геопункт':'Геодезичні пункти','штриховка':'Штриховка'}))D[a]=D[b];
+for(const[k,v]of Object.entries({'Точка':'●','Прапорець':'⚑','Зірка':'★','Хрест':'✚','Ромб':'◆','суцільна':'───','товста':'━━━','штрихова':'- - -','штрихпунктирна':'-·-·-','пунктирна':'·····','без заливки':'□','сіра':'▒','чорна':'■'}))D[k]=[v];
+const PAT=Object.keys(D).filter(k=>k.includes('{}')).map(k=>[RegExp('^'+k.replace(/[.*+?^$()|[\]\\]/g,'\\$&').replace(/\{\}/g,'(.+)')+'$'),D[k]]);
+let LI=0;
+function tx(k){if(!LI)return k;if(D[k])return D[k][LI-1]||D[k][0];for(const[re,v]of PAT){const m=k.match(re);if(m){let i=1;return(v[LI-1]||v[0]).replace(/\{\}/g,()=>m[i++])}}return k}
+function walk(el){const w=document.createTreeWalker(el,4);let n;while(n=w.nextNode()){const o=n._o??(n._o=n.nodeValue),k=o.trim();if(k){const t=tx(k);if(t!=n.nodeValue.trim())n.nodeValue=o.replace(k,()=>t)}}}
+const UI=[document.querySelector('aside'),document.querySelector('nav')];
+UI.forEach(el=>new MutationObserver(()=>walk(el)).observe(el,{childList:true,subtree:true}));
+const codes=['uk','en','zh','hi','es','ar','fr'];
+function setLang(i){const def=['Топографічний план',...D['Топографічний план']].includes($('title').value);LI=i;$('lang').value=i;
+document.documentElement.lang=codes[i];document.documentElement.dir=i==5?'rtl':'ltr';if(def)$('title').value=tx('Топографічний план');
+$('q').placeholder=tx('Місто, вулиця');UI.forEach(walk);render()}
+$('lang').onchange=()=>{setLang(+$('lang').value);try{localStorage.lang=LI}catch(e){}};
+let saved;try{saved=localStorage.lang}catch(e){}
+const nav0=codes.indexOf(navigator.language.slice(0,2));setLang(saved!=null?+saved:nav0<0?1:nav0);
+</script></body></html>
